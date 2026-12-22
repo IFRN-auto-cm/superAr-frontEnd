@@ -92,70 +92,92 @@ function Dashboard() {
   const [enviandoAlteracoes, setEnviandoAlteracoes] = useState(false);
 
   const [ares, setAres] = useState([]);
-  const [mapaSelecionado, setMapaSelecionado] = useState("planta_p1_v6.svg");
+  const [mapaSelecionado, setMapaSelecionado] = useState("anexo_piso1.svg");
   const [sidenavMapasAberto, setSidenavMapasAberto] = useState(false);
 
-  const [rooms, setRooms] = useState({
-    sala09: { acState: ["on"], tempC: 23.4 },
-    sala02: { acState: ["off", "on", "on"], tempC: 27.1 },
-    sala203: { acState: ["unmanaged"], tempC: null },
-    sala204: { acState: ["on", "on"], tempC: 23.4 },
-    sala05: { acState: ["off"], tempC: 27.1 },
-    sala06: { acState: ["on"], tempC: 22.37 },
-    sala07: { acState: ["off"], tempC: 27.1 },
-    sala08: { acState: ["unmanaged"], tempC: null },
-    sala12: { acState: ["unmanaged"], tempC: null },
-    sala17: { acState: ["on"], tempC: 17.8 },
-    sala18: { acState: ["on"], tempC: 17.8 },
-    sala20: { acState: ["on"], tempC: 17.8 },
-    sala23: { acState: ["off"], tempC: 27.1 },
-  });
+  // const [rooms, setRooms] = useState({
+  //   sala09: { acState: ["on"], tempC: 23.4 },
+  //   sala02: { acState: ["off", "on", "on"], tempC: 27.1 },
+  //   sala203: { acState: ["unmanaged"], tempC: null },
+  //   sala204: { acState: ["on", "on"], tempC: 23.4 },
+  //   sala05: { acState: ["off"], tempC: 27.1 },
+  //   sala06: { acState: ["on"], tempC: 22.37 },
+  //   sala07: { acState: ["off"], tempC: 27.1 },
+  //   sala08: { acState: ["unmanaged"], tempC: null },
+  //   sala12: { acState: ["unmanaged"], tempC: null },
+  //   sala17: { acState: ["on"], tempC: 17.8 },
+  //   sala18: { acState: ["on"], tempC: 17.8 },
+  //   sala20: { acState: ["on"], tempC: 17.8 },
+  //   sala23: { acState: ["off"], tempC: 27.1 },
+  // });
+  const [rooms, setRooms] = useState({});
 
   const { sales, tasks } = reportsLineChartData;
 
   // Busca lista de ar-condicionados no backend Flask
   useEffect(() => {
-    fetch("http://localhost:5000/ar-cadastrados")
+    fetch("http://localhost:5000/salas")
       .then((response) => response.json())
       .then((data) => {
         if (data.status === "ok" && Array.isArray(data.dados)) {
-          setAres(data.dados);
-
+          // setAres(data.dados);
+          console.log(data.dados);
           setRooms((prevRooms) => {
             const updatedRooms = { ...prevRooms };
 
-            data.dados.forEach((ar) => {
+            data.dados.forEach((sala) => {
               // Converte o código do banco para o ID da sala existente na planta.
-              const roomId = obterIdSala(ar.sala_cod);
+              // const roomId = obterIdSala(ar.sala_cod);
+              const roomId = sala.codDashboardSala;
               if (!roomId) {
-                console.warn("Código de sala sem correspondência na planta:", ar.sala_cod);
+                console.warn("Código de sala sem correspondência na planta:", sala.id);
                 return;
               }
 
-              // Até consultar a disponibilidade, o estado fica neutro/cinza:
-              // o status de power do GET de cadastro pode ser uma leitura antiga.
-              const acState = ["unmanaged"];
+              let acState = [];
+              let tempVal = [];
+              let rawId = [];
+              let condicAr = [];
+              sala.condicionadoresAr.forEach((ar) => {
+                // Até consultar a disponibilidade, o estado fica neutro/cinza:
+                // o status de power do GET de cadastro pode ser uma leitura antiga.
+                acState.push("unmanaged");
 
-              const tempVal = converterTemperatura(
-                ar.temperatura_medida,
-                ar.temperatura_setpoint,
-                ar.temperatura_referencia
-              );
+                tempVal.push(
+                  converterTemperatura(
+                    ar.temperatura_medida,
+                    ar.temperatura_setpoint,
+                    ar.temperatura_referencia
+                  )
+                );
+                rawId.push(ar.id);
+
+                condicAr.push({
+                  rawId: ar.id,
+                  nome: ar.nome,
+                  marca: ar.marca,
+                  modelo: ar.modelo,
+                  atuador: ar.atuador,
+                });
+              });
+
+              console.log("Passeia qui");
+              console.log(sala.id);
 
               updatedRooms[roomId] = {
-                acState,
+                acState: acState,
                 tempC: tempVal,
-                rawId: ar.id,
+                rawId: rawId[0].id,
                 gerenciavel: true,
                 statusConhecido: acState[0] !== "unmanaged",
                 online: false,
-                salaCod: ar.sala_cod,
-                salaNome: ar.sala_nome,
-                nomeAr: ar.nome_ar,
-                marca: ar.marca,
-                modelo: ar.modelo,
-                atuador: ar.atuador,
-                atuadorDisponivel: temAtuadorCadastrado(ar.atuador),
+                salaCod: sala.codigo,
+                salaNome: sala.nome,
+                nomeAr: condicAr[0].nome,
+                marca: condicAr[0].marca,
+                modelo: condicAr[0].modelo,
+                atuador: condicAr[0].atuador,
+                atuadorDisponivel: temAtuadorCadastrado(condicAr[0].atuador),
               };
             });
 
