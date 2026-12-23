@@ -164,11 +164,25 @@ function Dashboard() {
               console.log("Passeia qui");
               console.log(sala.id);
 
+              // Sem equipamentos visíveis (ex.: papel "usuário"): mostra só a temperatura.
+              if (condicAr.length === 0) {
+                updatedRooms[roomId] = {
+                  acState: ["unmanaged"],
+                  tempC: converterTemperatura(sala.temperatura),
+                  gerenciavel: false,
+                  statusConhecido: false,
+                  online: false,
+                  salaCod: sala.codigo,
+                  salaNome: sala.nome,
+                };
+                return;
+              }
+
               updatedRooms[roomId] = {
                 acState: acState,
                 tempC: tempVal,
-                rawId: rawId[0].id,
-                gerenciavel: true,
+                rawId: rawId[0],
+                gerenciavel: sala.pode_controlar !== false,
                 statusConhecido: acState[0] !== "unmanaged",
                 online: false,
                 salaCod: sala.codigo,

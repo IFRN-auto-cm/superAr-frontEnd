@@ -48,10 +48,21 @@ import routes from "routes";
 
 // Material Dashboard 2 React contexts
 import { useMaterialUIController, setMiniSidenav, setOpenConfigurator } from "context";
+import { useAuth, temPapel } from "context/AuthContext";
+import Login from "layouts/authentication/login";
 
 // Images
 import brandWhite from "assets/images/logo-ct.png";
 import brandDark from "assets/images/logo-ct-dark.png";
+
+// Mostra apenas as rotas permitidas para o papel do usuário logado.
+function filtrarRotas(todasRotas, usuario) {
+  return todasRotas
+    .filter((rota) => temPapel(usuario, rota.papelMinimo))
+    .map((rota) =>
+      rota.collapse ? { ...rota, collapse: filtrarRotas(rota.collapse, usuario) } : rota
+    );
+}
 
 export default function App() {
   const [controller, dispatch] = useMaterialUIController();
@@ -65,6 +76,7 @@ export default function App() {
     whiteSidenav,
     darkMode,
   } = controller;
+  const { autenticado, carregando, usuario } = useAuth();
   const [onMouseEnter, setOnMouseEnter] = useState(false);
   const [rtlCache, setRtlCache] = useState(null);
   const { pathname } = useLocation();
@@ -109,6 +121,8 @@ export default function App() {
     document.scrollingElement.scrollTop = 0;
   }, [pathname]);
 
+  const rotasPermitidas = useMemo(() => filtrarRotas(routes, usuario), [usuario]);
+
   const getRoutes = (allRoutes) =>
     allRoutes.map((route) => {
       if (route.collapse) {
@@ -146,6 +160,20 @@ export default function App() {
     </MDBox>
   );
 
+  if (carregando) return null;
+
+  if (!autenticado) {
+    return (
+      <ThemeProvider theme={darkMode ? themeDark : theme}>
+        <CssBaseline />
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="*" element={<Navigate to="/login" state={{ de: pathname }} replace />} />
+        </Routes>
+      </ThemeProvider>
+    );
+  }
+
   return direction === "rtl" ? (
     <CacheProvider value={rtlCache}>
       <ThemeProvider theme={darkMode ? themeDarkRTL : themeRTL}>
@@ -155,8 +183,8 @@ export default function App() {
             <Sidenav
               color={sidenavColor}
               brand={(transparentSidenav && !darkMode) || whiteSidenav ? brandDark : brandWhite}
-              brandName="Material Dashboard 2"
-              routes={routes}
+              brandName="SuperAr"
+              routes={rotasPermitidas}
               onMouseEnter={handleOnMouseEnter}
               onMouseLeave={handleOnMouseLeave}
             />
@@ -166,7 +194,9 @@ export default function App() {
         )}
         {layout === "vr" && <Configurator />}
         <Routes>
-          {getRoutes(routes)}
+          {getRoutes(rotasPermitidas)}
+          <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/login" element={<Login />} />
           <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>
       </ThemeProvider>
@@ -179,8 +209,8 @@ export default function App() {
           <Sidenav
             color={sidenavColor}
             brand={(transparentSidenav && !darkMode) || whiteSidenav ? brandDark : brandWhite}
-            brandName="Material Dashboard 2"
-            routes={routes}
+            brandName="SuperAr"
+            routes={rotasPermitidas}
             onMouseEnter={handleOnMouseEnter}
             onMouseLeave={handleOnMouseLeave}
           />
@@ -190,7 +220,8 @@ export default function App() {
       )}
       {layout === "vr" && <Configurator />}
       <Routes>
-        {getRoutes(routes)}
+        {getRoutes(rotasPermitidas)}
+        <Route path="/login" element={<Login />} />
         <Route path="*" element={<Navigate to="/dashboard" />} />
       </Routes>
     </ThemeProvider>
