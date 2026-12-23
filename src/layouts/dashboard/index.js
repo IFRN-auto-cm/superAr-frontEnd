@@ -276,11 +276,15 @@ function Dashboard() {
   const handleEnviarAlteracoes = async () => {
     if (!arSelecionado?.gerenciavel || !haAlteracoes || enviandoAlteracoes) return;
 
-    const temperatura = alteracoesPendentes.tempC ?? arSelecionado.tempC ?? 22;
+    const temperatura = Math.round(alteracoesPendentes.tempC ?? arSelecionado.tempC ?? 22);
+    const temperaturaAlterada = alteracoesPendentes.tempC !== valoresOriginais.tempC;
     // O endpoint atual aceita "desligar" ou "ligar <temperatura>".
-    const comandoNome = alteracoesPendentes.ligado
-      ? `ligar ${Math.round(temperatura)}`
-      : "desligar";
+    const comandoNome = alteracoesPendentes.ligado ? `ligar ${temperatura}` : "desligar";
+    // O backend grava o setpoint no banco: ao ligar usa o do comando; ao desligar,
+    // precisa recebê-lo à parte, e só quando o usuário o alterou.
+    const corpo = { comando_nome: comandoNome };
+    if (temperaturaAlterada) corpo.temperatura_referencia = temperatura;
+    const setpointGravado = alteracoesPendentes.ligado || temperaturaAlterada;
 
     setEnviandoAlteracoes(true);
     try {
@@ -289,7 +293,7 @@ function Dashboard() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ comando_nome: comandoNome }),
+          body: JSON.stringify(corpo),
         }
       );
       const resultado = await response.json();
@@ -300,17 +304,23 @@ function Dashboard() {
       // Atualização otimista; o estado real chega depois pelo Socket.IO (MQTT).
       const atualizacao = {
         acState: [alteracoesPendentes.ligado ? "on" : "off"],
-        tempAjuste: temperatura,
+        ...(setpointGravado && { tempAjuste: temperatura }),
         statusConhecido: true,
       };
-      setRooms((prev) => ({
-        ...prev,
-        [arSelecionado.id]: { ...prev[arSelecionado.id], ...atualizacao },
-      }));
+      setRooms((prev) => {
+        const sala = prev[arSelecionado.id];
+        // Atualiza também o aparelho, usado para remontar a sala nos eventos em tempo real.
+        const condicionadores = setpointGravado
+          ? sala.condicionadores.map((ar) =>
+              ar.id === arSelecionado.rawId ? { ...ar, temperatura_ajuste: temperatura } : ar
+            )
+          : sala.condicionadores;
+        return { ...prev, [arSelecionado.id]: { ...sala, ...atualizacao, condicionadores } };
+      });
       setArSelecionado((prev) => (prev ? { ...prev, ...atualizacao } : prev));
       const valoresEnviados = {
         ligado: Boolean(alteracoesPendentes.ligado),
-        tempC: temperatura,
+        tempC: setpointGravado ? temperatura : alteracoesPendentes.tempC,
       };
       setAlteracoesPendentes(valoresEnviados);
       setValoresOriginais(valoresEnviados);
