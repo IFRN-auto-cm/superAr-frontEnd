@@ -47,6 +47,7 @@ import Notifications from "layouts/notifications";
 import Profile from "layouts/profile";
 import SignIn from "layouts/authentication/sign-in";
 import SignUp from "layouts/authentication/sign-up";
+import Administracao from "layouts/administracao";
 
 // @mui icons
 import Icon from "@mui/material/Icon";
@@ -56,6 +57,7 @@ const routes = [
     type: "collapse",
     name: "Dashboard",
     key: "dashboard",
+    papelMinimo: "usuario",
     icon: <Icon fontSize="small">dashboard</Icon>,
     route: "/dashboard",
     component: <Dashboard />,
@@ -64,6 +66,7 @@ const routes = [
     type: "collapse",
     name: "Condicionadores de Ar",
     key: "ar_condicionado",
+    papelMinimo: "supervisor",
     icon: <Icon fontSize="small">table_view</Icon>,
     route: "/ar_condicionado",
     component: <ArCondicionado />,
@@ -72,6 +75,7 @@ const routes = [
     type: "collapse",
     name: "Marca e Modelo",
     key: "marca_modelo",
+    papelMinimo: "gerente",
     icon: <Icon fontSize="small">assignment</Icon>,
     route: "/marca_modelo",
     component: <Forms />,
@@ -81,6 +85,7 @@ const routes = [
     type: "collapse",
     name: "Tables",
     key: "tables",
+    papelMinimo: "administrador",
     icon: <Icon fontSize="small">table_view</Icon>,
     route: "/tables",
     component: <Tables />,
@@ -90,9 +95,19 @@ const routes = [
     type: "collapse",
     name: "Comandos",
     key: "commands",
+    papelMinimo: "administrador",
     icon: <Icon fontSize="small">table_view</Icon>,
     route: "/commands",
     component: <Commands />,
+  },
+  {
+    type: "collapse",
+    name: "Administração",
+    key: "administracao",
+    papelMinimo: "administrador",
+    icon: <Icon fontSize="small">admin_panel_settings</Icon>,
+    route: "/administracao",
+    component: <Administracao />,
   },
   // {
   //   type: "collapse",
