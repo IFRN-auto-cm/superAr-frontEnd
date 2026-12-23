@@ -117,9 +117,9 @@ export default function data(aresCondicionados, deleteButton, editButton, trigge
   return {
     columns: [
       { Header: "Sala", accessor: "project", width: "30%", align: "left" },
+      { Header: "status", accessor: "status", align: "center" },
       { Header: "Temperatura", accessor: "budget", align: "left" },
       { Header: "Marca e modelo", accessor: "completion", align: "left" },
-      { Header: "status", accessor: "status", align: "center" },
       { Header: "Menu", accessor: "action", align: "center" },
     ],
 
