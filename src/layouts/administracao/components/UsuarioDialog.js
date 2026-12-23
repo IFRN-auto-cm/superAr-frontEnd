@@ -12,6 +12,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 
+import MDAvatar from "components/MDAvatar";
 import MDBox from "components/MDBox";
 import MDButton from "components/MDButton";
 import MDTypography from "components/MDTypography";
@@ -19,6 +20,7 @@ import MDTypography from "components/MDTypography";
 import { PAPEIS, ROTULOS_PAPEL, ROTULOS_VINCULO } from "context/AuthContext";
 
 import requisicao from "layouts/administracao/api";
+import PesquisaSuap from "layouts/administracao/components/PesquisaSuap";
 
 const rotuloSala = (sala) =>
   `${sala.codigo ? `${sala.codigo} - ` : ""}${sala.nome}${sala.predio ? ` (${sala.predio})` : ""}`;
@@ -29,10 +31,15 @@ function UsuarioDialog({ aberto, usuario, salas, predios, usuarioLogadoId, onFec
   const [form, setForm] = useState({});
   const [erro, setErro] = useState(null);
   const [salvando, setSalvando] = useState(false);
+  // Pessoa escolhida na pesquisa do SUAP; null = preenchimento manual.
+  const [pessoaSuap, setPessoaSuap] = useState(null);
+  const [manual, setManual] = useState(false);
 
   useEffect(() => {
     if (!aberto) return;
     setErro(null);
+    setPessoaSuap(null);
+    setManual(false);
     setForm(
       novo
         ? {
@@ -54,6 +61,16 @@ function UsuarioDialog({ aberto, usuario, salas, predios, usuarioLogadoId, onFec
     );
   }, [aberto, usuario]);
 
+  const selecionarPessoa = (pessoa) => {
+    setPessoaSuap(pessoa);
+    setForm((f) => ({
+      ...f,
+      matricula: pessoa.matricula,
+      nome: pessoa.nome || pessoa.matricula,
+      vinculo: pessoa.vinculo || "",
+    }));
+  };
+
   const alterar = (campo) => (evento) => setForm((f) => ({ ...f, [campo]: evento.target.value }));
   const proprio = !novo && usuario.id === usuarioLogadoId;
 
@@ -70,6 +87,9 @@ function UsuarioDialog({ aberto, usuario, salas, predios, usuarioLogadoId, onFec
             nome: form.nome.trim(),
             papel: form.papel,
             vinculo: form.vinculo || null,
+            ...(pessoaSuap
+              ? { foto_url: pessoaSuap.foto_url, email: pessoaSuap.email, via_suap: true }
+              : {}),
           },
         });
         id = resposta.dados;
@@ -116,11 +136,57 @@ function UsuarioDialog({ aberto, usuario, salas, predios, usuarioLogadoId, onFec
       <DialogContent>
         <MDBox display="flex" flexDirection="column" gap={2} pt={1}>
           {erro && <Alert severity="error">{erro}</Alert>}
-          {novo && (
+          {novo && !pessoaSuap && !manual && (
+            <>
+              <PesquisaSuap onSelecionar={selecionarPessoa} />
+              <MDTypography
+                variant="caption"
+                color="info"
+                sx={{ cursor: "pointer", alignSelf: "flex-start" }}
+                onClick={() => setManual(true)}
+              >
+                Não encontrou? Cadastrar manualmente pela matrícula
+              </MDTypography>
+            </>
+          )}
+          {novo && pessoaSuap && (
+            <MDBox display="flex" alignItems="center" gap={2}>
+              <MDAvatar src={pessoaSuap.foto_url || undefined} alt={pessoaSuap.nome}>
+                {pessoaSuap.nome?.[0]}
+              </MDAvatar>
+              <MDBox flexGrow={1} lineHeight={1}>
+                <MDTypography display="block" variant="button" fontWeight="medium">
+                  {pessoaSuap.nome}
+                </MDTypography>
+                <MDTypography variant="caption" color="text">
+                  Matrícula {pessoaSuap.matricula}
+                  {pessoaSuap.descricao ? ` · ${pessoaSuap.descricao}` : ""}
+                </MDTypography>
+              </MDBox>
+              <MDButton
+                variant="text"
+                color="info"
+                size="small"
+                onClick={() => setPessoaSuap(null)}
+              >
+                Trocar
+              </MDButton>
+            </MDBox>
+          )}
+          {novo && manual && !pessoaSuap && (
             <>
               <MDTypography variant="caption" color="text">
                 O usuário é pré-cadastrado com a matrícula do SUAP; foto, e-mail e vínculo são
-                atualizados no primeiro login.
+                atualizados no primeiro login.{" "}
+                <MDTypography
+                  component="span"
+                  variant="caption"
+                  color="info"
+                  sx={{ cursor: "pointer" }}
+                  onClick={() => setManual(false)}
+                >
+                  Voltar à pesquisa
+                </MDTypography>
               </MDTypography>
               <TextField
                 label="Matrícula"
@@ -135,66 +201,70 @@ function UsuarioDialog({ aberto, usuario, salas, predios, usuarioLogadoId, onFec
               Matrícula: {usuario.matricula}
             </MDTypography>
           )}
-          <TextField
-            select
-            label="Nível de gerência"
-            value={form.papel || "usuario"}
-            onChange={alterar("papel")}
-            disabled={proprio}
-            helperText={proprio ? "Você não pode alterar o seu próprio papel." : ""}
-          >
-            {PAPEIS.map((papel) => (
-              <MenuItem key={papel} value={papel}>
-                {ROTULOS_PAPEL[papel]}
-              </MenuItem>
-            ))}
-          </TextField>
-          <TextField
-            select
-            label="Nível institucional"
-            value={form.vinculo || ""}
-            onChange={alterar("vinculo")}
-          >
-            <MenuItem value="">Não informado</MenuItem>
-            {Object.entries(ROTULOS_VINCULO).map(([valor, rotulo]) => (
-              <MenuItem key={valor} value={valor}>
-                {rotulo}
-              </MenuItem>
-            ))}
-          </TextField>
-          {form.papel === "supervisor" && (
-            <Autocomplete
-              multiple
-              options={salas}
-              getOptionLabel={rotuloSala}
-              isOptionEqualToValue={(a, b) => a.id === b.id}
-              value={form.salas || []}
-              onChange={(_e, valor) => setForm((f) => ({ ...f, salas: valor }))}
-              renderInput={(params) => <TextField {...params} label="Salas supervisionadas" />}
-            />
-          )}
-          {form.papel === "gerente" && (
-            <Autocomplete
-              multiple
-              options={predios}
-              getOptionLabel={(p) => p.nome}
-              isOptionEqualToValue={(a, b) => a.id === b.id}
-              value={form.predios || []}
-              onChange={(_e, valor) => setForm((f) => ({ ...f, predios: valor }))}
-              renderInput={(params) => <TextField {...params} label="Prédios gerenciados" />}
-            />
-          )}
-          {!novo && (
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={Boolean(form.ativo)}
-                  disabled={proprio}
-                  onChange={(e) => setForm((f) => ({ ...f, ativo: e.target.checked }))}
+          {(!novo || pessoaSuap || manual) && (
+            <>
+              <TextField
+                select
+                label="Nível de gerência"
+                value={form.papel || "usuario"}
+                onChange={alterar("papel")}
+                disabled={proprio}
+                helperText={proprio ? "Você não pode alterar o seu próprio papel." : ""}
+              >
+                {PAPEIS.map((papel) => (
+                  <MenuItem key={papel} value={papel}>
+                    {ROTULOS_PAPEL[papel]}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                select
+                label="Nível institucional"
+                value={form.vinculo || ""}
+                onChange={alterar("vinculo")}
+              >
+                <MenuItem value="">Não informado</MenuItem>
+                {Object.entries(ROTULOS_VINCULO).map(([valor, rotulo]) => (
+                  <MenuItem key={valor} value={valor}>
+                    {rotulo}
+                  </MenuItem>
+                ))}
+              </TextField>
+              {form.papel === "supervisor" && (
+                <Autocomplete
+                  multiple
+                  options={salas}
+                  getOptionLabel={rotuloSala}
+                  isOptionEqualToValue={(a, b) => a.id === b.id}
+                  value={form.salas || []}
+                  onChange={(_e, valor) => setForm((f) => ({ ...f, salas: valor }))}
+                  renderInput={(params) => <TextField {...params} label="Salas supervisionadas" />}
                 />
-              }
-              label="Ativo"
-            />
+              )}
+              {form.papel === "gerente" && (
+                <Autocomplete
+                  multiple
+                  options={predios}
+                  getOptionLabel={(p) => p.nome}
+                  isOptionEqualToValue={(a, b) => a.id === b.id}
+                  value={form.predios || []}
+                  onChange={(_e, valor) => setForm((f) => ({ ...f, predios: valor }))}
+                  renderInput={(params) => <TextField {...params} label="Prédios gerenciados" />}
+                />
+              )}
+              {!novo && (
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={Boolean(form.ativo)}
+                      disabled={proprio}
+                      onChange={(e) => setForm((f) => ({ ...f, ativo: e.target.checked }))}
+                    />
+                  }
+                  label="Ativo"
+                />
+              )}
+            </>
           )}
         </MDBox>
       </DialogContent>
