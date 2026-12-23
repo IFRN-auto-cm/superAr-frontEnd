@@ -2,12 +2,14 @@ import PropTypes from "prop-types";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { socket } from "context/socket";
+import { useAuth } from "context/AuthContext";
 
 const SocketContext = createContext(null);
 
 function SocketProvider({ children }) {
   const [isConnected, setIsConnected] = useState(socket.connected);
   const [connectionError, setConnectionError] = useState(null);
+  const { token, usuario } = useAuth();
 
   useEffect(() => {
     function handleConnect() {
@@ -34,18 +36,20 @@ function SocketProvider({ children }) {
     socket.on("disconnect", handleDisconnect);
     socket.on("connect_error", handleConnectError);
 
-    if (!socket.connected) {
-      socket.connect();
-    }
-
     return () => {
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
       socket.off("connect_error", handleConnectError);
-
-      socket.disconnect();
     };
   }, []);
+
+  // Conecta só com usuário logado e reconecta quando o token ou o papel mudam,
+  // para o backend recalcular as salas que este usuário pode acompanhar.
+  useEffect(() => {
+    socket.disconnect();
+    if (token && usuario) socket.connect();
+    return () => socket.disconnect();
+  }, [token, usuario?.id, usuario?.papel, JSON.stringify(usuario?.salas)]);
 
   const contextValue = useMemo(
     () => ({

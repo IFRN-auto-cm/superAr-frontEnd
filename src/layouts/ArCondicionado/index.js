@@ -40,6 +40,37 @@ import getApiAddress from "serverAddress";
 
 import { useSocket } from "context/SocketContext";
 
+// Converte um item de GET /ar-cadastrados para a linha da tabela.
+const mapearAr = (ar) => ({
+  id: ar.id,
+  sala: ar.sala_nome,
+  codigo: ar.sala_cod,
+  temperatura: {
+    referencia: ar.temperatura_referencia,
+    medicao: ar.temperatura_medida,
+  },
+  status: ar.status,
+  online: ar.online === true,
+  marca: ar.marca,
+  modelo: ar.modelo,
+  atuadorVazio: !ar.atuador,
+});
+
+// Aplica um evento "ar_atualizado" (mesmo formato de condicionadoresAr em GET /salas).
+const aplicarAtualizacao = (ar, dados) => ({
+  ...ar,
+  online: dados.status === "online",
+  status: dados.estado ?? ar.status,
+  temperatura: {
+    referencia: Number.isFinite(dados.temperatura_ajuste)
+      ? dados.temperatura_ajuste
+      : ar.temperatura.referencia,
+    medicao: Number.isFinite(dados.temperatura_medida)
+      ? dados.temperatura_medida
+      : ar.temperatura.medicao,
+  },
+});
+
 function Tables() {
   const { socket, isConnected, connectionError } = useSocket();
 
@@ -57,7 +88,6 @@ function Tables() {
       method: "GET",
       headers: {
         "Content-type": "application/json; charset=UTF-8",
-        // Authorization: "Bearer " + authData.tokenLocal,
       },
     })
       .then((res) => {
@@ -65,78 +95,23 @@ function Tables() {
       })
       .then((json) => {
         if (json.status == "ok") {
-          const dados = json.dados;
-          const ca = [];
-          dados.forEach((arCondicionando) => {
-            ca.push({
-              id: arCondicionando.id,
-              sala: arCondicionando.sala_nome,
-              codigo: arCondicionando.sala_cod,
-              temperatura: {
-                referencia: arCondicionando.temperatura_referencia,
-                medicao: arCondicionando.temperatura_medida,
-              },
-              status: arCondicionando.status,
-              marca: arCondicionando.marca,
-              modelo: arCondicionando.modelo,
-              atuadorVazio: arCondicionando.atuador == "",
-            });
-          });
-          setCondicionadoresAr(ca);
+          setCondicionadoresAr(json.dados.map(mapearAr));
         }
       });
   }, [update]);
 
+  // Tempo real: o backend só envia os aparelhos que este usuário pode ver.
+  // Atualiza apenas a linha do aparelho que mudou.
   useEffect(() => {
-    function handleMqttMessage(dados) {
-      const api = getApiAddress();
-      console.log("Mensagem recebida:", dados);
-
-      // setUltimaMensagem(dados);
-      fetch(api.database + "/ar-cadastrados", {
-        method: "GET",
-        headers: {
-          "Content-type": "application/json; charset=UTF-8",
-          // Authorization: "Bearer " + authData.tokenLocal,
-        },
-      })
-        .then((res) => {
-          return res.json();
-        })
-        .then((json) => {
-          if (json.status == "ok") {
-            const dados = json.dados;
-            const ca = [];
-            dados.forEach((arCondicionando) => {
-              ca.push({
-                id: arCondicionando.id,
-                sala: arCondicionando.sala_nome,
-                codigo: arCondicionando.sala_cod,
-                temperatura: {
-                  referencia: arCondicionando.temperatura_referencia,
-                  medicao: arCondicionando.temperatura_medida,
-                },
-                status: arCondicionando.status,
-                marca: arCondicionando.marca,
-                modelo: arCondicionando.modelo,
-                atuadorVazio: arCondicionando.atuador == "",
-              });
-            });
-            setCondicionadoresAr(ca);
-          }
-        });
+    function handleArAtualizado(dados) {
+      setCondicionadoresAr((lista) =>
+        lista.map((ar) => (ar.id === dados.id ? aplicarAtualizacao(ar, dados) : ar))
+      );
     }
 
-    socket.emit("inscrever_sala", {
-      soketIO_sala_id: "dashboard",
-    });
-    socket.on("status_ar_atualizado", handleMqttMessage);
-
+    socket.on("ar_atualizado", handleArAtualizado);
     return () => {
-      socket.emit("cancelar_sala", {
-        soketIO_sala_id: "dashboard",
-      });
-      socket.off("status_ar_atualizado", handleMqttMessage);
+      socket.off("ar_atualizado", handleArAtualizado);
     };
   }, [socket]);
 

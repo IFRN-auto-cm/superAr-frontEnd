@@ -36,6 +36,7 @@ import logoInvesion from "assets/images/small-logos/logo-invision.svg";
 import iconArOn from "assets/images/arOn.png";
 import iconArOff from "assets/images/arOff.png";
 import iconArLock from "assets/images/arlock.png";
+import iconArOffline from "assets/images/arOffline.png";
 import MenuFlutuante from "examples/MenuFlutuante/Menu";
 import IconButton from "@mui/material/IconButton";
 
@@ -113,7 +114,6 @@ export default function data(aresCondicionados, deleteButton, editButton, trigge
       </MDBox>
     </MDBox>
   );
-  console.log(aresCondicionados);
   return {
     columns: [
       { Header: "Sala", accessor: "project", width: "30%", align: "left" },
@@ -133,7 +133,15 @@ export default function data(aresCondicionados, deleteButton, editButton, trigge
         // <Author name={mm.marca} email={mm.modelo} />
         <Job title={mm.marca} description={mm.modelo} />
       ),
-      status: !mm.atuadorVazio ? (
+      status: mm.atuadorVazio ? (
+        <Tooltip title="Endereço do atuador está vazio">
+          <img src={iconArLock} alt="Sem atuador" width={45} />
+        </Tooltip>
+      ) : !mm.online ? (
+        <Tooltip title="Aparelho offline">
+          <img src={iconArOffline} alt="Offline" width={45} />
+        </Tooltip>
+      ) : (
         <Tooltip title={"Clique para " + (mm.status == "ligado" ? "desligar" : "ligar")}>
           <IconButton
             onClick={() => {
@@ -143,10 +151,6 @@ export default function data(aresCondicionados, deleteButton, editButton, trigge
           >
             <img src={mm.status == "ligado" ? iconArOn : iconArOff} alt="logo" width={45} />
           </IconButton>
-        </Tooltip>
-      ) : (
-        <Tooltip title="Endereço do atuador está vazio">
-          <img src={iconArLock} alt="logo" width={45} />
         </Tooltip>
       ),
       action: (

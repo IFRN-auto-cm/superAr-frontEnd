@@ -12,6 +12,7 @@ import PlantaArCondicionado, {
 import { useState, useEffect } from "react";
 
 import getApiAddress from "serverAddress";
+import { useSocket } from "context/SocketContext";
 
 // @mui material components
 import Grid from "@mui/material/Grid";
@@ -54,22 +55,6 @@ import reportsLineChartData from "layouts/dashboard/data/reportsLineChartData";
 import Projects from "layouts/dashboard/components/Projects";
 import OrdersOverview from "layouts/dashboard/components/OrdersOverview";
 
-// Mapeamento das salas (de acordo com as especificações da tarefa)
-const sala_map = {
-  A108: "sala08",
-  212: "sala12",
-  A211: "sala21",
-  A111: "sala11",
-  A208: "sala20",
-};
-
-const obterIdSala = (codigo) => {
-  const codigoNormalizado = String(codigo ?? "")
-    .trim()
-    .toUpperCase();
-  return sala_map[codigoNormalizado] || null;
-};
-
 const converterTemperatura = (...valores) => {
   for (const valor of valores) {
     if (valor === null || valor === undefined || valor === "" || valor === "desconhecido") continue;
@@ -86,14 +71,74 @@ const temAtuadorCadastrado = (atuador) => {
   return !["", "null", "none", "desconhecido", "não cadastrado", "nao cadastrado"].includes(valor);
 };
 
+// Estado visual de um aparelho a partir do formato de condicionadoresAr do backend.
+const estadoVisual = (ar) => {
+  if (ar.status !== "online") return "unmanaged";
+  if (ar.estado === "ligado") return "on";
+  if (ar.estado === "desligado") return "off";
+  return "unmanaged";
+};
+
+// Valores iniciais do controle (liga/desliga e temperatura de ajuste) da sala.
+const valoresDoControle = (sala) => ({
+  ligado: sala.acState?.includes("on") ?? false,
+  tempC: Number.isFinite(sala.tempAjuste) ? sala.tempAjuste : sala.tempC,
+});
+
+// Monta o estado de uma sala da planta a partir dos seus aparelhos visíveis.
+// O painel de controle atua sobre o primeiro aparelho da sala.
+const montarSala = (meta, condicionadores) => {
+  const base = {
+    salaId: meta.salaId,
+    salaCod: meta.salaCod,
+    salaNome: meta.salaNome,
+    podeControlar: meta.podeControlar,
+    temperaturaSala: meta.temperaturaSala,
+    condicionadores,
+  };
+
+  // Sem aparelhos visíveis (ex.: papel "usuário"): só a temperatura da sala.
+  if (condicionadores.length === 0) {
+    return {
+      ...base,
+      acState: ["unmanaged"],
+      tempC: meta.temperaturaSala,
+      gerenciavel: false,
+      statusConhecido: false,
+      online: false,
+    };
+  }
+
+  const principal = condicionadores[0];
+  const online = principal.status === "online";
+  const acState = condicionadores.map(estadoVisual);
+  return {
+    ...base,
+    acState,
+    tempC: Number.isFinite(meta.temperaturaSala)
+      ? meta.temperaturaSala
+      : converterTemperatura(principal.temperatura_medida),
+    tempAjuste: converterTemperatura(principal.temperatura_ajuste),
+    rawId: principal.id,
+    gerenciavel: meta.podeControlar !== false,
+    statusConhecido: online && acState[0] !== "unmanaged",
+    online,
+    nomeAr: principal.nome,
+    marca: principal.marca,
+    modelo: principal.modelo,
+    atuador: principal.atuador,
+    atuadorDisponivel: temAtuadorCadastrado(principal.atuador),
+  };
+};
+
 function Dashboard() {
+  const { socket } = useSocket();
   const [arSelecionado, setArSelecionado] = useState(null);
   const [painelAberto, setPainelAberto] = useState(false);
   const [alteracoesPendentes, setAlteracoesPendentes] = useState(null);
   const [valoresOriginais, setValoresOriginais] = useState(null);
   const [enviandoAlteracoes, setEnviandoAlteracoes] = useState(false);
 
-  const [ares, setAres] = useState([]);
   const [mapaSelecionado, setMapaSelecionado] = useState("anexo_piso1.svg");
   const [sidenavMapasAberto, setSidenavMapasAberto] = useState(false);
 
@@ -116,143 +161,95 @@ function Dashboard() {
 
   const { sales, tasks } = reportsLineChartData;
 
-  // Busca lista de ar-condicionados no backend Flask
+  // Carga inicial: salas visíveis ao usuário (GET /salas já filtra por permissão).
   useEffect(() => {
     fetch(`${getApiAddress().database}/salas`)
       .then((response) => response.json())
       .then((data) => {
-        if (data.status === "ok" && Array.isArray(data.dados)) {
-          // setAres(data.dados);
-          console.log(data.dados);
-          setRooms((prevRooms) => {
-            const updatedRooms = { ...prevRooms };
-
-            data.dados.forEach((sala) => {
-              // Converte o código do banco para o ID da sala existente na planta.
-              // const roomId = obterIdSala(ar.sala_cod);
-              const roomId = sala.codDashboardSala;
-              if (!roomId) {
-                console.warn("Código de sala sem correspondência na planta:", sala.id);
-                return;
-              }
-
-              let acState = [];
-              let tempVal = [];
-              let rawId = [];
-              let condicAr = [];
-              sala.condicionadoresAr.forEach((ar) => {
-                // Até consultar a disponibilidade, o estado fica neutro/cinza:
-                // o status de power do GET de cadastro pode ser uma leitura antiga.
-                acState.push("unmanaged");
-
-                tempVal.push(
-                  converterTemperatura(
-                    ar.temperatura_medida,
-                    ar.temperatura_setpoint,
-                    ar.temperatura_referencia
-                  )
-                );
-                rawId.push(ar.id);
-
-                condicAr.push({
-                  rawId: ar.id,
-                  nome: ar.nome,
-                  marca: ar.marca,
-                  modelo: ar.modelo,
-                  atuador: ar.atuador,
-                });
-              });
-
-              console.log("Passeia qui");
-              console.log(sala.id);
-
-              // Sem equipamentos visíveis (ex.: papel "usuário"): mostra só a temperatura.
-              if (condicAr.length === 0) {
-                updatedRooms[roomId] = {
-                  acState: ["unmanaged"],
-                  tempC: converterTemperatura(sala.temperatura),
-                  gerenciavel: false,
-                  statusConhecido: false,
-                  online: false,
-                  salaCod: sala.codigo,
-                  salaNome: sala.nome,
-                };
-                return;
-              }
-
-              updatedRooms[roomId] = {
-                acState: acState,
-                tempC: tempVal,
-                rawId: rawId[0],
-                gerenciavel: sala.pode_controlar !== false,
-                statusConhecido: acState[0] !== "unmanaged",
-                online: false,
+        if (data.status !== "ok" || !Array.isArray(data.dados)) return;
+        setRooms((prevRooms) => {
+          const updatedRooms = { ...prevRooms };
+          data.dados.forEach((sala) => {
+            // codDashboardSala é o id do elemento da sala na planta.
+            const roomId = sala.codDashboardSala;
+            if (!roomId) return;
+            updatedRooms[roomId] = montarSala(
+              {
+                salaId: sala.id,
                 salaCod: sala.codigo,
                 salaNome: sala.nome,
-                nomeAr: condicAr[0].nome,
-                marca: condicAr[0].marca,
-                modelo: condicAr[0].modelo,
-                atuador: condicAr[0].atuador,
-                atuadorDisponivel: temAtuadorCadastrado(condicAr[0].atuador),
-              };
-            });
-
-            return updatedRooms;
+                podeControlar: sala.pode_controlar !== false,
+                temperaturaSala: converterTemperatura(sala.temperatura),
+              },
+              sala.condicionadoresAr || []
+            );
           });
-        }
+          return updatedRooms;
+        });
       })
-      .catch((err) => console.error("Erro ao buscar ares cadastrados:", err));
+      .catch((err) => console.error("Erro ao buscar as salas:", err));
   }, []);
 
-  // Consulta periodicamente online/offline e o estado real (power) no backend.
+  // Tempo real: estado de um aparelho (status e online/offline).
+  // O backend só envia aparelhos das salas que este usuário pode ver.
   useEffect(() => {
-    if (ares.length === 0) return undefined;
+    function handleArAtualizado(dados) {
+      const roomId = dados.codDashboardSala;
+      if (!roomId) return;
+      setRooms((prev) => {
+        const sala = prev[roomId];
+        if (!sala) return prev;
+        const existe = sala.condicionadores.some((ar) => ar.id === dados.id);
+        const condicionadores = existe
+          ? sala.condicionadores.map((ar) => (ar.id === dados.id ? { ...ar, ...dados } : ar))
+          : [...sala.condicionadores, dados];
+        return { ...prev, [roomId]: montarSala(sala, condicionadores) };
+      });
+    }
 
-    let cancelado = false;
-    const atualizarDisponibilidade = async () => {
-      await Promise.all(
-        ares.map(async (ar) => {
-          const roomId = obterIdSala(ar.sala_cod);
-          if (!roomId) return;
+    // Tempo real: temperatura média da sala (enviada a todos os usuários logados).
+    function handleSalaAtualizada(dados) {
+      const roomId = dados.codDashboardSala;
+      if (!roomId) return;
+      setRooms((prev) => {
+        const sala = prev[roomId];
+        if (!sala) return prev;
+        return {
+          ...prev,
+          [roomId]: montarSala(
+            { ...sala, temperaturaSala: converterTemperatura(dados.temperatura) },
+            sala.condicionadores
+          ),
+        };
+      });
+    }
 
-          try {
-            const response = await fetch(`${getApiAddress().database}/status-ar/${ar.id}`);
-            const data = await response.json();
-            if (!response.ok || data.status !== "ok" || cancelado) return;
-
-            const resultado = data.resultado;
-            const online = resultado?.online === true;
-            const power = resultado?.power;
-            const acState =
-              online && typeof power === "boolean" ? [power ? "on" : "off"] : ["unmanaged"];
-            const atualizacao = {
-              online,
-              acState,
-              statusConhecido: online && typeof power === "boolean",
-              ...(online && Number.isFinite(resultado?.temperatura_medida)
-                ? { tempC: resultado.temperatura_medida }
-                : {}),
-            };
-
-            setRooms((prev) => ({
-              ...prev,
-              [roomId]: { ...prev[roomId], ...atualizacao },
-            }));
-            setArSelecionado((prev) => (prev?.id === roomId ? { ...prev, ...atualizacao } : prev));
-          } catch (err) {
-            console.error(`Erro ao consultar disponibilidade do aparelho ${ar.id}:`, err);
-          }
-        })
-      );
-    };
-
-    atualizarDisponibilidade();
-    const intervalo = window.setInterval(atualizarDisponibilidade, 10000);
+    socket.on("ar_atualizado", handleArAtualizado);
+    socket.on("sala_atualizada", handleSalaAtualizada);
     return () => {
-      cancelado = true;
-      window.clearInterval(intervalo);
+      socket.off("ar_atualizado", handleArAtualizado);
+      socket.off("sala_atualizada", handleSalaAtualizada);
     };
-  }, [ares]);
+  }, [socket]);
+
+  // Mantém o painel aberto em sincronia com a sala atualizada em tempo real.
+  useEffect(() => {
+    if (!arSelecionado?.id || !rooms[arSelecionado.id]) return;
+    const atual = rooms[arSelecionado.id];
+    setArSelecionado((prev) => (prev ? { ...prev, ...atual } : prev));
+    // Só substitui os valores do controle se o usuário não estiver editando.
+    setValoresOriginais((originais) => {
+      const novos = valoresDoControle(atual);
+      setAlteracoesPendentes((pendentes) =>
+        !pendentes ||
+        !originais ||
+        (pendentes.ligado === originais.ligado && pendentes.tempC === originais.tempC)
+          ? novos
+          : pendentes
+      );
+      return novos;
+    });
+  }, [rooms]);
 
   // =====================================================
   // CONTROLE DO AR
@@ -300,11 +297,11 @@ function Dashboard() {
         throw new Error(resultado.mensagem || "Não foi possível enviar as alterações.");
       }
 
+      // Atualização otimista; o estado real chega depois pelo Socket.IO (MQTT).
       const atualizacao = {
         acState: [alteracoesPendentes.ligado ? "on" : "off"],
-        tempC: temperatura,
+        tempAjuste: temperatura,
         statusConhecido: true,
-        gerenciavel: true,
       };
       setRooms((prev) => ({
         ...prev,
@@ -369,10 +366,7 @@ function Dashboard() {
                   id,
                   ...roomData,
                 });
-                const valoresAtuais = {
-                  ligado: roomData.acState?.includes("on") ?? false,
-                  tempC: roomData.tempC,
-                };
+                const valoresAtuais = valoresDoControle(roomData);
                 setAlteracoesPendentes(valoresAtuais);
                 setValoresOriginais(valoresAtuais);
 

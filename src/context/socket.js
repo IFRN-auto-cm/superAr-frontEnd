@@ -4,8 +4,9 @@ const SOCKET_URL = process.env.REACT_APP_SOCKET_URL;
 
 export const socket = io(SOCKET_URL, {
   autoConnect: false,
-  // transports: ["websocket", "polling"],
+  // O backend só aceita conexões com o JWT do usuário logado.
+  auth: (cb) => cb({ token: localStorage.getItem("superar_token") }),
   reconnection: true,
-  reconnectionAttempts: 5,
   reconnectionDelay: 1000,
+  reconnectionDelayMax: 10000,
 });
