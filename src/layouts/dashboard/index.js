@@ -11,6 +11,8 @@ import PlantaArCondicionado, {
 
 import { useState, useEffect } from "react";
 
+import getApiAddress from "serverAddress";
+
 // @mui material components
 import Grid from "@mui/material/Grid";
 import Dialog from "@mui/material/Dialog";
@@ -116,7 +118,7 @@ function Dashboard() {
 
   // Busca lista de ar-condicionados no backend Flask
   useEffect(() => {
-    fetch("http://localhost:5000/salas")
+    fetch(`${getApiAddress().database}/salas`)
       .then((response) => response.json())
       .then((data) => {
         if (data.status === "ok" && Array.isArray(data.dados)) {
@@ -214,7 +216,7 @@ function Dashboard() {
           if (!roomId) return;
 
           try {
-            const response = await fetch(`http://localhost:5000/status-ar/${ar.id}`);
+            const response = await fetch(`${getApiAddress().database}/status-ar/${ar.id}`);
             const data = await response.json();
             if (!response.ok || data.status !== "ok" || cancelado) return;
 
@@ -286,7 +288,7 @@ function Dashboard() {
     setEnviandoAlteracoes(true);
     try {
       const response = await fetch(
-        `http://localhost:5000/ar-cadastrados/${arSelecionado.rawId}/enviar-comando`,
+        `${getApiAddress().database}/ar-cadastrados/${arSelecionado.rawId}/enviar-comando`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

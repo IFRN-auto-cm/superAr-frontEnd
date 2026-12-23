@@ -29,8 +29,7 @@ export function temPapel(usuario, papelMinimo) {
 
 function enderecosApi() {
   const { database } = getApiAddress();
-  // O dashboard ainda chama http://localhost:5000 diretamente.
-  return [database, "http://localhost:5000"].filter(Boolean);
+  return [database].filter(Boolean);
 }
 
 function ehRequisicaoDaApi(url) {
