@@ -27,6 +27,7 @@ import Button from "@mui/material/Button";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import Portal from "@mui/material/Portal";
 import Drawer from "@mui/material/Drawer";
 import List from "@mui/material/List";
 import ListItemButton from "@mui/material/ListItemButton";
@@ -38,6 +39,7 @@ import PowerSettingsNewIcon from "@mui/icons-material/PowerSettingsNew";
 import MDBox from "components/MDBox";
 import MDTypography from "components/MDTypography";
 import MDButton from "components/MDButton";
+import MDSnackbar from "components/MDSnackbar";
 
 // Material Dashboard 2 React example components
 import DashboardLayout from "examples/LayoutContainers/DashboardLayout";
@@ -131,6 +133,26 @@ const montarSala = (meta, condicionadores) => {
   };
 };
 
+// Envia o comando ao backend; em caso de falha, lança um erro com mensagem para o usuário.
+const enviarComando = async (arId, corpo) => {
+  let resposta;
+  try {
+    resposta = await fetch(`${getApiAddress().database}/ar-cadastrados/${arId}/enviar-comando`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+    });
+  } catch (err) {
+    console.error("Falha de rede ao enviar o comando:", err);
+    throw new Error("Não foi possível conectar ao servidor. Verifique sua conexão.");
+  }
+  // Um erro do proxy (ex.: 502) não vem em JSON.
+  const resultado = await resposta.json().catch(() => ({}));
+  if (!resposta.ok || resultado.status !== "ok") {
+    throw new Error(resultado.mensagem || `O servidor respondeu com erro ${resposta.status}.`);
+  }
+};
+
 function Dashboard() {
   const { socket } = useSocket();
   const [arSelecionado, setArSelecionado] = useState(null);
@@ -138,6 +160,8 @@ function Dashboard() {
   const [alteracoesPendentes, setAlteracoesPendentes] = useState(null);
   const [valoresOriginais, setValoresOriginais] = useState(null);
   const [enviandoAlteracoes, setEnviandoAlteracoes] = useState(false);
+  // Resultado do último envio: { sucesso, texto } ou null.
+  const [avisoEnvio, setAvisoEnvio] = useState(null);
 
   const [mapaSelecionado, setMapaSelecionado] = useState("anexo_piso1.svg");
   const [sidenavMapasAberto, setSidenavMapasAberto] = useState(false);
@@ -286,20 +310,12 @@ function Dashboard() {
     if (temperaturaAlterada) corpo.temperatura_referencia = temperatura;
     const setpointGravado = alteracoesPendentes.ligado || temperaturaAlterada;
 
+    const nomeAparelho = arSelecionado.nomeAr || arSelecionado.id;
+
+    setAvisoEnvio(null);
     setEnviandoAlteracoes(true);
     try {
-      const response = await fetch(
-        `${getApiAddress().database}/ar-cadastrados/${arSelecionado.rawId}/enviar-comando`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(corpo),
-        }
-      );
-      const resultado = await response.json();
-      if (!response.ok || resultado.status !== "ok") {
-        throw new Error(resultado.mensagem || "Não foi possível enviar as alterações.");
-      }
+      await enviarComando(arSelecionado.rawId, corpo);
 
       // Atualização otimista; o estado real chega depois pelo Socket.IO (MQTT).
       const atualizacao = {
@@ -324,8 +340,21 @@ function Dashboard() {
       };
       setAlteracoesPendentes(valoresEnviados);
       setValoresOriginais(valoresEnviados);
+
+      const acao = alteracoesPendentes.ligado ? `ligar em ${temperatura} °C` : "desligar";
+      const avisoOffline = arSelecionado.online
+        ? ""
+        : " O aparelho está offline e pode não receber o comando.";
+      setAvisoEnvio({
+        sucesso: true,
+        texto: `Ar-condicionado ${nomeAparelho}: comando "${acao}" enviado.${avisoOffline}`,
+      });
     } catch (err) {
       console.error("Erro ao enviar alterações para o ar:", err);
+      setAvisoEnvio({
+        sucesso: false,
+        texto: `Ar-condicionado ${nomeAparelho}: ${err.message}`,
+      });
     } finally {
       setEnviandoAlteracoes(false);
     }
@@ -422,6 +451,30 @@ function Dashboard() {
           </List>
         </Drawer>
       </MDBox>
+
+      {/* Resultado do envio. O Portal o mantém acessível a leitores de tela com o modal aberto. */}
+      {avisoEnvio && (
+        <Portal>
+          <MDSnackbar
+            open
+            role="alert"
+            color={avisoEnvio.sucesso ? "success" : "error"}
+            icon={avisoEnvio.sucesso ? "check" : "warning"}
+            title={avisoEnvio.sucesso ? "Alterações enviadas" : "Erro ao enviar alterações"}
+            dateTime=""
+            content={avisoEnvio.texto}
+            // No topo e estreito para não cobrir os controles do modal.
+            anchorOrigin={{ vertical: "top", horizontal: "right" }}
+            sx={{ maxWidth: "22rem" }}
+            // O erro fica na tela até ser fechado.
+            autoHideDuration={avisoEnvio.sucesso ? 6000 : null}
+            onClose={(_evento, motivo) => {
+              if (motivo !== "clickaway") setAvisoEnvio(null);
+            }}
+            close={() => setAvisoEnvio(null)}
+          />
+        </Portal>
+      )}
 
       {/* MODAL */}
       <Dialog
